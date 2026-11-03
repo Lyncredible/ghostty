@@ -90,5 +90,7 @@ test {
         _ = mach;
         _ = macos;
         _ = CFReleaseThread;
+    } else if (comptime builtin.target.os.tag == .windows) {
+        _ = windows;
     }
 }
