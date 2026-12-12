@@ -875,7 +875,7 @@ fn msgWndProc(
             },
 
             WM_GHOSTTY_WAKEUP => {
-                self.core_app.tick(self) catch |err| {
+                self.core_app.tick() catch |err| {
                     log.err("error ticking app err={}", .{err});
                 };
                 return 0;

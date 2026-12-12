@@ -1850,7 +1850,7 @@ test "windows styles" {
     var lib = try Library.init(alloc);
     defer lib.deinit();
 
-    var win = Windows.init(lib);
+    var win = try Windows.init(lib);
     defer win.deinit();
 
     // Consolas ships on every stock Windows install with a file for each
@@ -1884,7 +1884,7 @@ test "windows variable font weights" {
     var lib = try Library.init(alloc);
     defer lib.deinit();
 
-    var win = Windows.init(lib);
+    var win = try Windows.init(lib);
     defer win.deinit();
 
     // Cascadia Mono is one variable font with its weights as named
@@ -1920,7 +1920,7 @@ test "windows lists fonts outside the font directories" {
     var lib = try Library.init(alloc);
     defer lib.deinit();
 
-    var win = Windows.init(lib);
+    var win = try Windows.init(lib);
     defer win.deinit();
 
     var it = try win.discover(alloc, .{});
@@ -1951,7 +1951,7 @@ test "windows codepoint coverage" {
     }
     try testing.expect(with_a > 0);
 
-    var win = Windows.init(lib);
+    var win = try Windows.init(lib);
     defer win.deinit();
 
     // A codepoint found through the index, then one that's unassigned
