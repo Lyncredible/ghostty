@@ -1391,6 +1391,15 @@ Notes:
   - [x] 2026-11-06: a fourth sync (3 commits: style runs found in one
         scan in `RowBuilder.scan`). No conflicts; the build and the
         `RowBuilder` tests passed.
+  - [x] 2026-11-07: a fifth sync (36 commits: libghostty-vt 1.0 C ABI
+        cleanups, an ABI baseline, rewritten Doxygen docs, RefCountedSet
+        reusing dead IDs). No conflicts; dates kept. Upstream's new test
+        that every terminal mode has a `GHOSTTY_MODE_*` macro failed for
+        our `win32_input` (9001), so `modes.h` got
+        `GHOSTTY_MODE_WIN32_INPUT` (upstream has its own since the
+        2026-12-12 sync, which dropped ours). The app and libghostty-vt
+        build, and the modes (both), `ghostty/vt.h`, RefCountedSet and
+        title bar tabs tests pass.
         The rebased branch went to `windows-rebased` first (the force-push
         was blocked by the permission check) and then to `windows` with
         the owner's go-ahead. The full unit test suite on the synced tree:
@@ -1636,6 +1645,22 @@ Notes:
         every commit's author, committer, dates and message match the
         old ones (962 checked). The old branch is
         `backup/windows-before-pull-20261121` until the push. The app
+        builds, and the full unit test suite passes on Windows (GNU ABI).
+  - [x] 2026-12-12: a thirty-ninth sync (293 commits, among them
+        upstream's own win32-input-mode: mode 9001 for every build, an
+        encoder in `src/input/win32.zig` checked against every Windows
+        11 layout, and `KeyEvent.win32` for the key data Windows gives).
+        Upstream's encoder replaced the fork's, so four fork commits
+        were dropped (the `GHOSTTY_MODE_WIN32_INPUT` macro, text of any
+        length, Ctrl's layout character) or kept only their app side
+        (text without a key is a key press, which upstream's encoder
+        writes as plain text, as Windows Terminal does). The themes
+        release (20261204) still has names with ':', so the pin stays.
+        Upstream's `App.tick` no longer takes the runtime and font
+        discovery's `init` can fail; a commit on top follows both.
+        Committer names and dates were restored from the old commits
+        (964 checked). The old branch is
+        `backup/windows-before-pull-20261212` until the push. The app
         builds, and the full unit test suite passes on Windows (GNU ABI).
   - [x] It failed there again in run 42948447833 (098593a94), now
         saying what was on screen: the command had run (its output was
