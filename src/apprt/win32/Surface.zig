@@ -2656,6 +2656,7 @@ fn keyEvent(
         .composing = composing,
         .utf8 = utf8,
         .unshifted_codepoint = key.unshiftedCodepoint(vk, scancode),
+        .win32 = win32KeyData(vk, l, action, composing, utf16),
     };
 
     const effect = self.core_surface.keyCallback(event) catch |err| {
@@ -2673,6 +2674,50 @@ fn keyEvent(
     }
 
     return true;
+}
+
+/// What Windows told us about a key, for win32 input mode's key records:
+/// the virtual key code and scan code of WM_KEYDOWN, and the character
+/// its WM_CHAR typed (the first UTF-16 unit, Ctrl's control character
+/// included, or none). A release has no WM_CHAR, so its character is
+/// left to the encoder, as is a dead key's.
+fn win32KeyData(
+    vk: c.UINT,
+    lparam: usize,
+    action: input.Action,
+    composing: bool,
+    utf16: []const u16,
+) input.KeyEvent.Win32 {
+    const has_char = action != .release and !composing;
+    return .{
+        .virtual_key = @intCast(vk & 0xFF),
+        .scan_code = @intCast((lparam >> 16) & 0xFF),
+        .extended = (lparam >> 24) & 1 != 0,
+        .has_unicode_char = has_char,
+        .unicode_char = if (has_char and utf16.len > 0) utf16[0] else 0,
+    };
+}
+
+test win32KeyData {
+    const testing = std.testing;
+    // Ctrl+A: VK_A, scan code 0x1E, typing 0x01.
+    const a = win32KeyData('A', 0x001E0001, .press, false, &.{0x01});
+    try testing.expectEqual(@as(u16, 'A'), a.virtual_key);
+    try testing.expectEqual(@as(u16, 0x1E), a.scan_code);
+    try testing.expect(!a.extended);
+    try testing.expect(a.has_unicode_char);
+    try testing.expectEqual(@as(u16, 0x01), a.unicode_char);
+
+    // Up, an extended key that types nothing.
+    const up = win32KeyData(c.VK_UP, 0x01480001, .press, false, &.{});
+    try testing.expect(up.extended);
+    try testing.expectEqual(@as(u16, 0x48), up.scan_code);
+    try testing.expect(up.has_unicode_char);
+    try testing.expectEqual(@as(u16, 0), up.unicode_char);
+
+    // A release's character isn't known.
+    const release = win32KeyData('A', 0xC01E0001, .release, false, &.{});
+    try testing.expect(!release.has_unicode_char);
 }
 
 /// Handle a character that wasn't part of a key event, such as text

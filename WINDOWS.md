@@ -306,6 +306,12 @@ Notes:
         now takes the mode on Windows, where the pty is always a console
         that sets it. Checked with posted key messages and `ReadKey`:
         `NumPad5` again.
+  - [x] Key records use what Windows said about the key
+        (`KeyEvent.win32`: WM_KEYDOWN's virtual key, scan code and
+        extended flag, and the first unit of its WM_CHAR), so they are
+        exact on every layout, as the fork's own encoder was for Ctrl's
+        characters. Without it upstream's encoder guesses from US
+        positions (98% right). Unit test: `win32KeyData`.
 - [x] CI job that builds and tests the app on Windows.
   - It now passes `-Dtarget=x86_64-windows-gnu` for the tests and the
     build: the Windows runner's native target is MSVC, which isn't what
