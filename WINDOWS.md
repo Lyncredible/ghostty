@@ -2254,10 +2254,12 @@ Notes:
   - Visual cues for an elevated window: an amber administrator shield
     badge at the left of the tab bar (tooltip "Administrator"; clicking
     opens the window menu), an amber Windows 11 window border
-    (`DWMWA_BORDER_COLOR`), the system UAC shield overlay on the taskbar
-    button (`ITaskbarList3::SetOverlayIcon`), and an `"Administrator: "`
-    window title prefix when the shell's title doesn't already have one.
-    High contrast themes keep system colors for the badge and border.
+    (`DWMWA_BORDER_COLOR`), its own taskbar group (AppUserModelID with
+    `-elevated`) with the system UAC shield overlay
+    (`ITaskbarList3::SetOverlayIcon`, cleared on hide/destroy), and an
+    `"Administrator: "` window title prefix when the shell's title
+    doesn't already have one. High contrast themes keep system colors
+    for the badge and border.
   - Test: `test/windows/admin.ps1` (CI): the instance's name, the
     visual cues (tab bar badge offset, painted amber badge, and window
     title prefix when elevated), and the window menu's administrator

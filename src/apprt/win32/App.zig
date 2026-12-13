@@ -34,6 +34,7 @@ const InspectorWindow = @import("InspectorWindow.zig");
 const SaveState = @import("SaveState.zig");
 const Handoff = @import("Handoff.zig");
 const JumpList = @import("JumpList.zig");
+const elevation = @import("elevation.zig");
 const SplitDrag = @import("SplitDrag.zig");
 const shell = @import("shell.zig");
 const link = @import("link.zig");
@@ -218,10 +219,18 @@ pub fn init(
     };
 
     // Like the class on Linux, a custom class gets its own taskbar group:
-    // the AppUserModelID groups windows, jump lists, and pins. The default
-    // class keeps Windows's ID from our executable's path, which our Start
-    // menu shortcut matches.
-    if (config.class) |custom| setAppUserModelId(custom);
+    // the AppUserModelID groups windows, jump lists, and pins. An elevated
+    // instance also gets its own group so its taskbar button and UAC shield
+    // overlay stay separate from unelevated windows (and never linger on
+    // the unelevated button after the elevated window closes). The default
+    // unelevated class keeps Windows's ID from our executable's path, which
+    // our Start menu shortcut matches.
+    if (elevation.isElevated()) {
+        var id_buf: [256]u8 = undefined;
+        setAppUserModelId(elevation.instanceClass(&id_buf, config.class orelse "com.mitchellh.ghostty", true));
+    } else if (config.class) |custom| {
+        setAppUserModelId(custom);
+    }
 
     // Note: we render at the native resolution of each monitor. The
     // per-monitor DPI awareness for that is set by our application

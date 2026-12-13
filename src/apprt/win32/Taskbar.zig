@@ -67,6 +67,13 @@ pub fn setElevatedOverlay(self: *Taskbar, hwnd: c.HWND) void {
     if (hr < 0) log.warn("taskbar SetOverlayIcon failed hr=0x{x}", .{@as(u32, @bitCast(hr))});
 }
 
+/// Remove any overlay icon from a window's taskbar button.
+pub fn clearOverlay(self: *Taskbar, hwnd: c.HWND) void {
+    const list = self.list orelse return;
+    const hr = list.lpVtbl.*.SetOverlayIcon.?(list, hwnd, null, null);
+    if (hr < 0) log.warn("taskbar clear SetOverlayIcon failed hr=0x{x}", .{@as(u32, @bitCast(hr))});
+}
+
 pub fn clear(self: *Taskbar, hwnd: c.HWND) void {
     self.setState(hwnd, c.TBPF_NOPROGRESS);
 }

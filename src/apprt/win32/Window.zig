@@ -424,6 +424,9 @@ fn syncDpi(self: *Window) void {
 /// Free the resources of the window. This doesn't destroy the window
 /// handle; this is called while the window is being destroyed.
 pub fn deinit(self: *Window) void {
+    if (self.taskbar_ready and !self.quick and elevation.isElevated()) {
+        self.app.taskbar.clearOverlay(self.hwnd);
+    }
     _ = c.KillTimer(self.hwnd, progress_timer_id);
     _ = c.KillTimer(self.hwnd, quick_slide_timer_id);
     _ = c.KillTimer(self.hwnd, undo_timer_id);
@@ -868,6 +871,9 @@ fn keepForUndo(self: *Window) bool {
     // This fails for a window that's already closed.
     self.app.keepClosedWindow(self) catch return false;
     self.closed_expires = c.GetTickCount64() +| timeout;
+    if (self.taskbar_ready and elevation.isElevated()) {
+        self.app.taskbar.clearOverlay(self.hwnd);
+    }
     _ = c.ShowWindow(self.hwnd, c.SW_HIDE);
     const delay: c.UINT = @intCast(@min(timeout, std.math.maxInt(c.UINT)));
     _ = c.SetTimer(self.hwnd, closed_window_timer_id, delay, null);
@@ -880,6 +886,9 @@ pub fn reopen(self: *Window) void {
     self.closing_by_user = false;
     _ = c.KillTimer(self.hwnd, closed_window_timer_id);
     _ = c.ShowWindow(self.hwnd, c.SW_SHOW);
+    if (self.taskbar_ready and !self.quick and elevation.isElevated()) {
+        self.app.taskbar.setElevatedOverlay(self.hwnd);
+    }
     self.present(self.activeSurface());
 }
 
