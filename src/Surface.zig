@@ -3470,6 +3470,14 @@ fn encodeKeyOpts(self: *const Surface) input.key_encode.Options {
     const t = &self.io.terminal;
 
     var opts: input.key_encode.Options = .fromTerminal(t);
+
+    // On Windows the pty is a console (ConPTY), which sets win32 input
+    // mode itself and turns key records into VT input for programs that
+    // ask for that, so the mode is all we need, as in Windows Terminal.
+    if (comptime builtin.target.os.tag == .windows) {
+        opts.win32_input = t.modes.get(.win32_input);
+    }
+
     if (comptime builtin.target.os.tag != .macos) return opts;
 
     opts.macos_option_as_alt = self.config.macos_option_as_alt orelse detect: {

@@ -300,6 +300,12 @@ Notes:
       2026-12-12 sync), which replaced the fork's own. Checked with
       `[Console]::ReadKey` behind ConPTY: Numpad 5 arrives as `NumPad5`
       (the VT fallback can only send a plain `5`), Up as `UpArrow`.
+  - [x] Upstream's `Options.fromTerminal` leaves `win32_input` off (some
+        programs elsewhere set 9001 by mistake), so after the sync keys
+        went out as VT again: Numpad 5 came as `D5`. The core surface
+        now takes the mode on Windows, where the pty is always a console
+        that sets it. Checked with posted key messages and `ReadKey`:
+        `NumPad5` again.
 - [x] CI job that builds and tests the app on Windows.
   - It now passes `-Dtarget=x86_64-windows-gnu` for the tests and the
     build: the Windows runner's native target is MSVC, which isn't what
