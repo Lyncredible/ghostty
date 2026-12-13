@@ -29,6 +29,7 @@ const SearchBar = @import("SearchBar.zig");
 const clipboard = @import("clipboard.zig");
 const Overrides = @import("Overrides.zig");
 const Menu = @import("Menu.zig");
+const elevation = @import("elevation.zig");
 const CommandPalette = @import("CommandPalette.zig");
 const InspectorWindow = @import("InspectorWindow.zig");
 const drop = @import("drop.zig");
@@ -2529,7 +2530,45 @@ pub fn openShell(self: *Surface, target: Menu.Target, shell: ?configpkg.Command)
         } }) catch |err| {
             log.warn("error opening a shell window err={}", .{err});
         },
+        .admin => self.openElevated(shell),
     }
+}
+
+/// Open a window of an elevated Ghostty that runs the shell, or the
+/// configured command when null, in this terminal's directory. Windows
+/// asks for consent first.
+pub fn openElevated(self: *Surface, shell: ?configpkg.Command) void {
+    const alloc = self.app.core_app.alloc;
+    const pwd = if (self.core_initialized) self.core_surface.pwd(alloc) catch null else null;
+    defer if (pwd) |v| alloc.free(v);
+    // A WSL shell's directory is a Linux path, which isn't one here.
+    const directory = if (pwd) |v| if (isWindowsDirectory(v)) v else null else null;
+    const args = elevation.arguments(alloc, self.app.config.class, directory, shell) catch |err| {
+        log.warn("error starting as administrator err={}", .{err});
+        return;
+    };
+    defer alloc.free(args);
+    elevation.launch(alloc, args) catch |err| {
+        log.warn("error starting as administrator err={}", .{err});
+    };
+}
+
+/// Whether a path is a whole Windows path: a drive's (`C:\...`) or a
+/// share's (`\\server\share`).
+fn isWindowsDirectory(path: []const u8) bool {
+    if (path.len >= 3 and std.ascii.isAlphabetic(path[0]) and path[1] == ':' and
+        (path[2] == '\\' or path[2] == '/')) return true;
+    return std.mem.startsWith(u8, path, "\\\\");
+}
+
+test isWindowsDirectory {
+    const testing = std.testing;
+    try testing.expect(isWindowsDirectory("C:\\Users"));
+    try testing.expect(isWindowsDirectory("d:/src"));
+    try testing.expect(isWindowsDirectory("\\\\wsl.localhost\\Ubuntu\\home"));
+    try testing.expect(!isWindowsDirectory("/home/me"));
+    try testing.expect(!isWindowsDirectory("C:"));
+    try testing.expect(!isWindowsDirectory("src"));
 }
 
 /// Windows' "lines to scroll at a time" setting. Wheel notches are

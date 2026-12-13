@@ -15,6 +15,7 @@ const Window = @import("Window.zig");
 const Menu = @import("Menu.zig");
 const TabGhost = @import("TabGhost.zig");
 const shells = @import("shells.zig");
+const elevation = @import("elevation.zig");
 
 const log = std.log.scoped(.win32);
 
@@ -1026,6 +1027,9 @@ fn drawChevron(self: *const TabBar, hdc: c.HDC, rect: c.RECT, color: Rgb) void {
     _ = c.LineTo(hdc, cx + size, cy - @divTrunc(size, 2));
 }
 
+/// The shell menu's IDs for its shells run as administrator.
+const admin_id_base = 0x1000;
+
 /// This native menu pumps messages: the window may close while it is open.
 fn showShellMenu(self: *TabBar) void {
     const hwnd = self.hwnd;
@@ -1040,6 +1044,21 @@ fn showShellMenu(self: *TabBar) void {
         return;
     };
     Menu.appendShells(arena.allocator(), menu, list, 1, 0) catch return;
+    // The shells again, run as administrator in an elevated Ghostty,
+    // unless we already are one.
+    if (!elevation.isElevated()) admin: {
+        const submenu = c.CreatePopupMenu() orelse break :admin;
+        Menu.appendShells(arena.allocator(), submenu, list, admin_id_base, 0) catch {
+            _ = c.DestroyMenu(submenu);
+            break :admin;
+        };
+        _ = c.AppendMenuW(menu, c.MF_SEPARATOR, 0, null);
+        const label = util.utf16Alloc(arena.allocator(), Menu.localizedLabel("Run as &Administrator")) catch {
+            _ = c.DestroyMenu(submenu);
+            break :admin;
+        };
+        if (c.AppendMenuW(menu, c.MF_POPUP, @intFromPtr(submenu), label.ptr) == 0) _ = c.DestroyMenu(submenu);
+    }
 
     const rect = self.layout().shell_menu;
     var pt: c.POINT = .{ .x = rect.left, .y = rect.bottom };
@@ -1048,6 +1067,13 @@ fn showShellMenu(self: *TabBar) void {
     const selected = c.TrackPopupMenu(menu, @as(c_uint, c.TPM_RETURNCMD | c.TPM_NONOTIFY) | Menu.layoutFlags(), pt.x, pt.y, 0, owner, null);
     // Never dereference self after the nested loop unless it still owns HWND.
     if (selected == 0 or c.GetWindowLongPtrW(hwnd, util.GWLP_USERDATA) != identity) return;
+    const id: usize = @intCast(selected);
+    if (id >= admin_id_base) {
+        if (id - admin_id_base < list.len) {
+            self.window.activeSurface().openElevated(list[id - admin_id_base].command);
+        }
+        return;
+    }
     _ = self.window.addTabWithShell(
         &self.window.activeSurface().core_surface,
         list[@intCast(selected - 1)].command,

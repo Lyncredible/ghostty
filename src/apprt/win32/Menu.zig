@@ -15,6 +15,7 @@ const util = @import("util.zig");
 const c = util.c;
 const Surface = @import("Surface.zig");
 const shells = @import("shells.zig");
+const elevation = @import("elevation.zig");
 
 const log = std.log.scoped(.win32);
 
@@ -54,8 +55,10 @@ pub const Item = union(enum) {
     }
 };
 
-/// Where a shell from a shell submenu opens.
-pub const Target = enum { tab, window };
+/// Where a shell from a shell submenu opens. `admin` is a new window of
+/// an elevated Ghostty (see elevation.zig); its submenus are left out of
+/// an instance that is already elevated.
+pub const Target = enum { tab, window, admin };
 
 /// What a menu item does: run an action, or open a shell, by its index in
 /// the list of shells the menu was built with.
@@ -107,6 +110,7 @@ pub const tab = [_]Item{
     .act("Change Tab &Title…", .prompt_tab_title),
     .act("&New Tab", .new_tab),
     .shellsIn("New Tab With S&hell", .tab),
+    .shellsIn("Run as &Administrator", .admin),
     .act("Reo&pen Closed Tab", .undo),
     .separator,
     .act("&Move Tab to New Window", .move_tab_to_new_window),
@@ -140,6 +144,7 @@ const file_items = [_]Item{
     .act("New &Tab", .new_tab),
     .shellsIn("New Window With S&hell", .window),
     .shellsIn("New Tab With Sh&ell", .tab),
+    .shellsIn("New Window as Admi&nistrator", .admin),
     .separator,
     .act("Split &Right", .{ .new_split = .right }),
     .act("Split &Left", .{ .new_split = .left }),
@@ -238,6 +243,11 @@ fn localized(label: []const u8) []const u8 {
         if (i18n.translation(msgid)) |v| return v;
     }
     return label;
+}
+
+/// A menu label in the user's language, as our menus show it.
+pub fn localizedLabel(label: []const u8) []const u8 {
+    return localized(label);
 }
 
 test localized {
@@ -474,6 +484,7 @@ fn build(
             try appendSubmenu(alloc, menu, c.MF_POPUP, submenu, localized(s.label));
         },
         .shells => |s| {
+            if (s.target == .admin and elevation.isElevated()) continue;
             const submenu = c.CreatePopupMenu() orelse return error.CreateMenuFailed;
             errdefer _ = c.DestroyMenu(submenu);
             const first = shell_id_base + @as(usize, @backingInt(s.target)) * max_shells;

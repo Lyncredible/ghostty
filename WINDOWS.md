@@ -2233,6 +2233,36 @@ Notes:
     the delegation (`HKCU\Console\%%Startup`, `DelegationConsole` and
     `DelegationTerminal`), start `cmd.exe` through Explorer, and expect a
     Ghostty window running it.
+- [x] Run as administrator (2026-12-12), as Windows Terminal's "Run this
+      profile as Administrator". Windows can't show an elevated program in
+      an unelevated window, so the shell opens in a new window of an
+      elevated Ghostty (`ShellExecuteExW` with "runas", after Windows asks
+      for consent; declining is fine), in the terminal's directory when it
+      is a Windows one (`apprt/win32/elevation.zig`). The shells are in
+      "New Window as Administrator" (File in the window menu), "Run as
+      Administrator" (a tab's menu, and the tab bar's shell menu); an
+      elevated Ghostty leaves them out.
+  - Elevated and unelevated Ghosttys are separate single instances: the
+    lock and message window of an elevated one are its class plus
+    `-elevated`. Before, "Run as administrator" on ghostty.exe while an
+    unelevated Ghostty ran handed the launch to that one, whose new
+    window ran its shell unelevated. `+new-window` without `--class`
+    picks an instance with its own elevation, and an elevated instance
+    saves its windows to its own state file
+    (`window-state[-class]-elevated.json`), so neither restores the
+    other's shells.
+  - Test: `test/windows/admin.ps1` (CI): the instance's name, and the
+    window menu's administrator submenu (unelevated) or its absence
+    (elevated). Elevated, as on the runners, where "runas" asks nothing,
+    it also picks cmd from that submenu and expects the new window in
+    the same elevated instance. `end-session.ps1` and
+    `session-restore.ps1` find the elevated state file. Unit tests:
+    `elevation.arguments`, `instanceClass`, `isWindowsDirectory`.
+    Checked here (unelevated): the window menu offers every shell as
+    administrator.
+  - [ ] Manual check (a person): choose cmd from "Run as Administrator"
+        in an unelevated Ghostty, consent, and see an elevated cmd in a
+        new window ("Administrator: Command Prompt").
 - [x] Taskbar jump list with a "New Window" task, which starts
       `ghostty.exe` again (single instance opens the window in the running
       app). Checked: the shell wrote the custom destinations file with the

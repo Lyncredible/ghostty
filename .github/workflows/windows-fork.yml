@@ -159,6 +159,13 @@ jobs:
         shell: pwsh
         run: ./test/windows/cli-ipc.ps1 -Exe zig-out/bin/ghostty.exe
 
+      # Shells run as administrator (the runners are elevated, so starting
+      # one needs no consent): an elevated Ghostty's own single instance.
+      - name: Test running as administrator
+        timeout-minutes: 5
+        shell: pwsh
+        run: ./test/windows/admin.ps1 -Exe zig-out/bin/ghostty.exe
+
       - name: Test PowerShell integration (5.1)
         shell: powershell
         run: ./test/windows/powershell-integration.ps1
