@@ -8,6 +8,7 @@ const log = std.log.scoped(.win32);
 
 list: ?*c.ITaskbarList3 = null,
 com_initialized: bool = false,
+shield_icon: c.HICON = null,
 
 pub fn init() Taskbar {
     var self: Taskbar = .{};
@@ -40,8 +41,30 @@ pub fn init() Taskbar {
 }
 
 pub fn deinit(self: *Taskbar) void {
+    if (self.shield_icon) |icon| _ = c.DestroyIcon(icon);
     if (self.list) |list| _ = list.lpVtbl.*.Release.?(list);
     if (self.com_initialized) c.CoUninitialize();
+}
+
+/// Put the system's small UAC shield icon on a window's taskbar button
+/// so an elevated Ghostty stands out from unelevated ones in the taskbar.
+pub fn setElevatedOverlay(self: *Taskbar, hwnd: c.HWND) void {
+    const list = self.list orelse return;
+    if (self.shield_icon == null) {
+        var info: c.SHSTOCKICONINFO = std.mem.zeroes(c.SHSTOCKICONINFO);
+        info.cbSize = @sizeOf(c.SHSTOCKICONINFO);
+        if (c.SHGetStockIconInfo(c.SIID_SHIELD, c.SHGSI_ICON | c.SHGSI_SMALLICON, &info) >= 0) {
+            self.shield_icon = info.hIcon;
+        }
+    }
+    const icon = self.shield_icon orelse return;
+    const hr = list.lpVtbl.*.SetOverlayIcon.?(
+        list,
+        hwnd,
+        icon,
+        std.unicode.utf8ToUtf16LeStringLiteral("Administrator"),
+    );
+    if (hr < 0) log.warn("taskbar SetOverlayIcon failed hr=0x{x}", .{@as(u32, @bitCast(hr))});
 }
 
 pub fn clear(self: *Taskbar, hwnd: c.HWND) void {

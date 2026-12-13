@@ -2251,13 +2251,23 @@ Notes:
     saves its windows to its own state file
     (`window-state[-class]-elevated.json`), so neither restores the
     other's shells.
-  - Test: `test/windows/admin.ps1` (CI): the instance's name, and the
-    window menu's administrator submenu (unelevated) or its absence
-    (elevated). Elevated, as on the runners, where "runas" asks nothing,
-    it also picks cmd from that submenu and expects the new window in
-    the same elevated instance. `end-session.ps1` and
-    `session-restore.ps1` find the elevated state file. Unit tests:
-    `elevation.arguments`, `instanceClass`, `isWindowsDirectory`.
+  - Visual cues for an elevated window: an amber administrator shield
+    badge at the left of the tab bar (tooltip "Administrator"; clicking
+    opens the window menu), an amber Windows 11 window border
+    (`DWMWA_BORDER_COLOR`), the system UAC shield overlay on the taskbar
+    button (`ITaskbarList3::SetOverlayIcon`), and an `"Administrator: "`
+    window title prefix when the shell's title doesn't already have one.
+    High contrast themes keep system colors for the badge and border.
+  - Test: `test/windows/admin.ps1` (CI): the instance's name, the
+    visual cues (tab bar badge offset, painted amber badge, and window
+    title prefix when elevated), and the window menu's administrator
+    submenu (unelevated) or its absence (elevated). Elevated, as on the
+    runners, where "runas" asks nothing, it also picks cmd from that
+    submenu and expects the new window in the same elevated instance.
+    `end-session.ps1`, `session-restore.ps1`, and `notification.ps1`
+    account for the `-elevated` suffix on elevated runners. Unit tests:
+    `elevation.arguments`, `instanceClass`, `titlePrefix`,
+    `TabBar.Layout` (elevated badge), `isWindowsDirectory`.
     Checked here (unelevated): the window menu offers every shell as
     administrator.
   - [ ] Manual check (a person): choose cmd from "Run as Administrator"

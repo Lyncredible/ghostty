@@ -53,11 +53,37 @@ pub fn instanceClass(buf: []u8, class: []const u8, elevated: bool) []const u8 {
 /// What marks an elevated instance's class.
 pub const elevated_suffix = "-elevated";
 
+/// Prefix for an elevated window's title when the title doesn't already
+/// start with one (elevated cmd and Windows PowerShell add their own).
+pub fn titlePrefix(title: []const u8, elevated: bool) []const u8 {
+    if (!elevated) return "";
+    if (std.ascii.startsWithIgnoreCase(title, "Administrator: ")) return "";
+    return "Administrator: ";
+}
+
+/// Accent color marking an elevated window (tab bar shield badge and
+/// Windows 11 window border): warm amber so it stands out from normal
+/// windows without clashing with error red or the close button.
+pub fn accentColor(dark: bool) struct { r: u8, g: u8, b: u8 } {
+    return if (dark)
+        .{ .r = 0xE5, .g = 0x99, .b = 0x24 }
+    else
+        .{ .r = 0xC2, .g = 0x6D, .b = 0x0A };
+}
+
 test instanceClass {
     const testing = std.testing;
     var buf: [64]u8 = undefined;
     try testing.expectEqualStrings("ghostty", instanceClass(&buf, "ghostty", false));
     try testing.expectEqualStrings("ghostty-elevated", instanceClass(&buf, "ghostty", true));
+}
+
+test titlePrefix {
+    const testing = std.testing;
+    try testing.expectEqualStrings("", titlePrefix("PowerShell", false));
+    try testing.expectEqualStrings("Administrator: ", titlePrefix("PowerShell", true));
+    try testing.expectEqualStrings("", titlePrefix("Administrator: C:\\Windows\\system32\\cmd.exe", true));
+    try testing.expectEqualStrings("", titlePrefix("administrator: shell", true));
 }
 
 /// The command line of an elevated launch: the custom class, the

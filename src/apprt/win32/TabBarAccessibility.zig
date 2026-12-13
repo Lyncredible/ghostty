@@ -253,6 +253,7 @@ const root_fragment_root_vtbl = FragmentRootVtbl{
             // The point is the client's, so it can be anything.
             const pt: c.POINT = .{ .x = util.saturate(c_int, x), .y = util.saturate(c_int, y) };
             const kind: ?Item.Kind = if (bar.hitAtScreen(pt)) |hit| switch (hit) {
+                .admin_badge => null,
                 .tab => |idx| .{ .tab = bar.window.tabs.items[idx] },
                 .close => |idx| .{ .close = bar.window.tabs.items[idx] },
                 .new_tab => .{ .button = .new_tab },

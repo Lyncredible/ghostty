@@ -74,6 +74,7 @@ drop_strip: TabGhost = .{},
 
 /// The parts of the tab bar the mouse can be over.
 pub const Hit = union(enum) {
+    admin_badge,
     tab: usize,
     close: usize,
     new_tab,
@@ -166,6 +167,7 @@ const TTN_GETDISPINFOW: c.UINT = @bitCast(@as(i32, -530));
 /// The tooltip text for an element of the tab bar.
 fn tooltipText(self: *TabBar, hit: Hit) []const u8 {
     return switch (hit) {
+        .admin_badge => "Administrator",
         .tab => |i| if (i < self.window.tabs.items.len) self.window.tabs.items[i].title() else "",
         .close => i18n.text("Close Tab"),
         .new_tab => i18n.text("New Tab"),
@@ -212,6 +214,8 @@ const tab_radius = 8;
 const tab_padding = 12;
 const tab_button_width = 31;
 const tab_button_height = 24;
+const admin_badge_width = 24;
+const admin_badge_gap = 4;
 
 /// Narrower tabs are compact: with the title's padding and the close
 /// button, less than about 40 points would be left for the title.
@@ -256,6 +260,9 @@ pub fn updateFont(self: *TabBar) void {
 // Layout
 
 const Layout = struct {
+    /// The administrator shield badge at the left of an elevated window's bar.
+    admin_badge: ?c.RECT,
+
     /// The width of each tab, and where they start.
     tab_width: c_int,
     left: c_int,
@@ -283,8 +290,9 @@ const Layout = struct {
     dpi: c_int,
 
     /// Lay out `tabs` tabs in a bar of the given size (its client area),
-    /// with the caption buttons if the tabs are in the title bar.
-    fn compute(width: c_int, h: c_int, tabs: usize, at: c_int, caption_buttons: bool) Layout {
+    /// with the caption buttons if the tabs are in the title bar, and the
+    /// administrator badge at the left if elevated.
+    fn compute(width: c_int, h: c_int, tabs: usize, at: c_int, caption_buttons: bool, elevated: bool) Layout {
         const n: c_int = @intCast(@max(1, tabs));
 
         // With the tabs in the title bar, the caption buttons (46 by 32, as
@@ -299,7 +307,15 @@ const Layout = struct {
         // drag the window.
         const button = util.scale(tab_button_width, at);
         const button_gap = util.scale(4, at);
-        const left = util.scale(tab_left, at);
+        const margin_left = util.scale(tab_left, at);
+        const badge_width = util.scale(admin_badge_width, at);
+        const admin_badge: ?c.RECT = if (elevated) .{
+            .left = margin_left,
+            .top = 0,
+            .right = margin_left + badge_width,
+            .bottom = h,
+        } else null;
+        const left = if (elevated) margin_left + badge_width + util.scale(admin_badge_gap, at) else margin_left;
         const gap = util.scale(tab_gap, at);
         const drag_space = if (caption_width == 0) 0 else util.scale(48, at);
         const right_limit = width - caption_width - drag_space - button_gap - button * 2;
@@ -309,6 +325,7 @@ const Layout = struct {
         const new_left = tabs_end + button_gap;
 
         return .{
+            .admin_badge = admin_badge,
             .tab_width = tab_width,
             .compact = tab_width < util.scale(compact_tab_width, at),
             .left = left,
@@ -347,6 +364,9 @@ const Layout = struct {
 
     /// The element at a point in the bar, if any.
     fn hit(self: Layout, pt: c.POINT) ?Hit {
+        if (self.admin_badge) |badge| {
+            if (c.PtInRect(&badge, pt) != 0) return .admin_badge;
+        }
         if (self.caption) |caption| {
             if (c.PtInRect(&caption.minimize, pt) != 0) return .minimize;
             if (c.PtInRect(&caption.maximize, pt) != 0) return .maximize;
@@ -400,6 +420,7 @@ fn layout(self: *const TabBar) Layout {
         self.window.tabs.items.len,
         self.windowDpi(),
         self.window.hasTitleBarTabs(),
+        elevation.isElevated(),
     );
 }
 
@@ -407,7 +428,8 @@ test "Layout: tabs share the width up to a maximum" {
     const testing = std.testing;
 
     // A few tabs at 96 DPI are 240 wide, from 8, and the buttons follow.
-    const l: Layout = .compute(1200, 40, 2, 96, false);
+    const l: Layout = .compute(1200, 40, 2, 96, false, false);
+    try testing.expect(l.admin_badge == null);
     try testing.expectEqual(@as(c_int, 240), l.tab_width);
     try testing.expect(!l.compact);
     try testing.expectEqual(c.RECT{ .left = 248, .top = 6, .right = 488, .bottom = 40 }, l.tabRect(1, 40));
@@ -416,34 +438,47 @@ test "Layout: tabs share the width up to a maximum" {
     try testing.expect(l.caption == null);
 
     // At 192 DPI everything doubles.
-    const hi: Layout = .compute(2400, 80, 2, 192, false);
+    const hi: Layout = .compute(2400, 80, 2, 192, false, false);
     try testing.expectEqual(@as(c_int, 480), hi.tab_width);
     try testing.expectEqual(@as(c_int, 984), hi.new_tab.left);
+}
+
+test "Layout: elevated windows place the administrator badge before the tabs" {
+    const testing = std.testing;
+    const l: Layout = .compute(1200, 40, 2, 96, true, true);
+    const badge = l.admin_badge.?;
+    try testing.expectEqual(c.RECT{ .left = 8, .top = 0, .right = 32, .bottom = 40 }, badge);
+    try testing.expectEqual(@as(c_int, 36), l.left);
+    try testing.expectEqual(@as(c_int, 36), l.tabRect(0, 40).left);
+    try testing.expectEqual(Hit.admin_badge, l.hit(.{ .x = 20, .y = 20 }).?);
+    try testing.expectEqual(Hit{ .tab = 0 }, l.hit(.{ .x = 40, .y = 20 }).?);
 }
 
 test "Layout: many tabs shrink, then go compact, and never pass the buttons" {
     const testing = std.testing;
     for ([_]usize{ 1, 3, 8, 20, 60 }) |n| {
         for ([_]bool{ false, true }) |caption| {
-            const l: Layout = .compute(1000, 40, n, 96, caption);
-            const last = l.tabRect(n - 1, 40);
-            try testing.expect(last.right <= l.new_tab.left);
-            try testing.expect(l.shell_menu.right <= if (l.caption) |cb| cb.minimize.left else 1000);
-            try testing.expectEqual(l.tab_width < 88, l.compact);
+            for ([_]bool{ false, true }) |elevated| {
+                const l: Layout = .compute(1000, 40, n, 96, caption, elevated);
+                const last = l.tabRect(n - 1, 40);
+                try testing.expect(last.right <= l.new_tab.left);
+                try testing.expect(l.shell_menu.right <= if (l.caption) |cb| cb.minimize.left else 1000);
+                try testing.expectEqual(l.tab_width < 88, l.compact);
+            }
         }
     }
-    try testing.expect(!Layout.compute(1000, 40, 8, 96, false).compact);
-    try testing.expect(Layout.compute(1000, 40, 20, 96, false).compact);
+    try testing.expect(!Layout.compute(1000, 40, 8, 96, false, false).compact);
+    try testing.expect(Layout.compute(1000, 40, 20, 96, false, false).compact);
 
     // Too narrow a window has no room for tabs, but still lays out.
-    const tiny: Layout = .compute(50, 40, 3, 96, true);
+    const tiny: Layout = .compute(50, 40, 3, 96, true, false);
     try testing.expectEqual(@as(c_int, 0), tiny.tab_width);
     try testing.expect(tiny.compact);
 }
 
 test "Layout: the caption buttons are at the right" {
     const testing = std.testing;
-    const l: Layout = .compute(1000, 40, 1, 96, true);
+    const l: Layout = .compute(1000, 40, 1, 96, true, false);
     const cb = l.caption.?;
     try testing.expectEqual(c.RECT{ .left = 862, .top = 0, .right = 908, .bottom = 40 }, cb.minimize);
     try testing.expectEqual(cb.minimize.right, cb.maximize.left);
@@ -452,7 +487,7 @@ test "Layout: the caption buttons are at the right" {
 
 test "Layout: hit testing" {
     const testing = std.testing;
-    const l: Layout = .compute(1000, 40, 3, 96, true);
+    const l: Layout = .compute(1000, 40, 3, 96, true, false);
 
     try testing.expectEqual(Hit{ .tab = 0 }, l.hit(.{ .x = 20, .y = 20 }).?);
     try testing.expectEqual(Hit{ .tab = 2 }, l.hit(.{ .x = 8 + 2 * l.tab_width + 1, .y = 20 }).?);
@@ -470,7 +505,7 @@ test "Layout: hit testing" {
     try testing.expect(l.hit(.{ .x = 840, .y = 20 }) == null);
 
     // Compact tabs have no close button: there, it's the tab.
-    const many: Layout = .compute(1000, 40, 20, 96, false);
+    const many: Layout = .compute(1000, 40, 20, 96, false, false);
     try testing.expect(many.compact);
     const spot = many.closeRect(many.tabRect(4, 40));
     try testing.expectEqual(Hit{ .tab = 4 }, many.hit(.{ .x = spot.left + 1, .y = spot.top + 1 }).?);
@@ -478,7 +513,7 @@ test "Layout: hit testing" {
 
 test "Layout: a dragged tab is drawn where it's carried, within the tabs" {
     const testing = std.testing;
-    const l: Layout = .compute(1200, 40, 3, 96, false);
+    const l: Layout = .compute(1200, 40, 3, 96, false, false);
     const first = l.tabRect(0, 40);
     const last = l.tabRect(2, 40);
     const slot = l.tabRect(1, 40);
@@ -490,13 +525,13 @@ test "Layout: a dragged tab is drawn where it's carried, within the tabs" {
     try testing.expectEqual(first.left, l.carriedRect(slot, -500, 3).left);
     try testing.expectEqual(last.left, l.carriedRect(slot, 5000, 3).left);
     // A single tab stays put.
-    const one: Layout = .compute(1200, 40, 1, 96, false);
+    const one: Layout = .compute(1200, 40, 1, 96, false, false);
     try testing.expectEqual(one.tabRect(0, 40).left, one.carriedRect(one.tabRect(0, 40), 300, 1).left);
 }
 
 test "Layout: a tab dropped on the bar goes where the pointer is" {
     const testing = std.testing;
-    const l: Layout = .compute(1200, 40, 3, 96, false);
+    const l: Layout = .compute(1200, 40, 3, 96, false, false);
     const second = l.tabRect(1, 40);
     try testing.expectEqual(@as(usize, 0), l.insertIndex(-50, 3));
     try testing.expectEqual(@as(usize, 0), l.insertIndex(l.tabRect(0, 40).left + 1, 3));
@@ -511,7 +546,7 @@ test "Layout: a tab dropped on the bar goes where the pointer is" {
 
 test "Layout: dragging finds the tab under the pointer" {
     const testing = std.testing;
-    const l: Layout = .compute(1200, 40, 3, 96, false);
+    const l: Layout = .compute(1200, 40, 3, 96, false, false);
     try testing.expectEqual(@as(usize, 0), l.indexAt(-50));
     try testing.expectEqual(@as(usize, 0), l.indexAt(247));
     try testing.expectEqual(@as(usize, 1), l.indexAt(248));
@@ -654,6 +689,11 @@ const Colors = struct {
     text: Rgb,
     text_inactive: Rgb,
     separator: Rgb,
+    /// Administrator shield badge in elevated windows.
+    admin_bg: Rgb,
+    admin_hover: Rgb,
+    admin_fg: Rgb,
+    admin_hover_fg: Rgb,
 };
 
 fn colors(self: *const TabBar) Colors {
@@ -672,6 +712,8 @@ fn colors(self: *const TabBar) Colors {
     // browsers, where 30% would turn a white page's bar a dull gray.
     const luma = 0.2126 * @as(f32, @floatFromInt(bg.r)) + 0.7152 * @as(f32, @floatFromInt(bg.g)) + 0.0722 * @as(f32, @floatFromInt(bg.b));
     const bar = blend(bg, black, if (luma > 128) 0.12 else 0.3);
+    const accent = elevation.accentColor(luma <= 128);
+    const admin: Rgb = .{ .r = accent.r, .g = accent.g, .b = accent.b };
     return .{
         .bar = bar,
         .active = bg,
@@ -683,6 +725,10 @@ fn colors(self: *const TabBar) Colors {
         .text = fg,
         .text_inactive = blend(fg, bg, 0.4),
         .separator = blend(bg, fg, 0.15),
+        .admin_bg = blend(bar, admin, if (luma > 128) 0.18 else 0.24),
+        .admin_hover = blend(bar, admin, if (luma > 128) 0.28 else 0.36),
+        .admin_fg = admin,
+        .admin_hover_fg = admin,
     };
 }
 
@@ -691,17 +737,23 @@ fn colors(self: *const TabBar) Colors {
 /// buttons.
 fn highContrastColors() Colors {
     const text = sysColor(c.COLOR_WINDOWTEXT);
+    const highlight = sysColor(c.COLOR_HIGHLIGHT);
+    const highlight_text = sysColor(c.COLOR_HIGHLIGHTTEXT);
     return .{
         .bar = sysColor(c.COLOR_WINDOW),
-        .active = sysColor(c.COLOR_HIGHLIGHT),
+        .active = highlight,
         .hover = sysColor(c.COLOR_BTNFACE),
         .caption_hover = sysColor(c.COLOR_BTNFACE),
         .tab = sysColor(c.COLOR_WINDOW),
         .tab_hover = sysColor(c.COLOR_BTNFACE),
         .tab_border = text,
-        .text = sysColor(c.COLOR_HIGHLIGHTTEXT),
+        .text = highlight_text,
         .text_inactive = text,
         .separator = text,
+        .admin_bg = highlight,
+        .admin_hover = sysColor(c.COLOR_BTNFACE),
+        .admin_fg = highlight_text,
+        .admin_hover_fg = text,
     };
 }
 
@@ -749,6 +801,21 @@ fn paint(self: *TabBar, hdc: c.HDC, client: c.RECT) void {
     const alloc = window.app.core_app.alloc;
     const n = window.tabs.items.len;
     const r = self.scale(tab_radius);
+    const button_top = l.top + @divTrunc(client.bottom - l.top - self.scale(tab_button_height), 2);
+
+    // Administrator shield badge at the left of an elevated window's bar.
+    if (l.admin_badge) |badge| {
+        const pill: c.RECT = .{
+            .left = badge.left,
+            .top = button_top,
+            .right = badge.right,
+            .bottom = button_top + self.scale(tab_button_height),
+        };
+        const hovered = Hit.eql(self.hover, .admin_badge);
+        fillRounded(hdc, pill, self.scale(6), .all, if (hovered) col.admin_hover else col.admin_bg);
+        const fg = if (hovered) col.admin_hover_fg else col.admin_fg;
+        if (!self.drawGlyph(hdc, pill, 0xEA18, fg)) self.drawShield(hdc, pill, fg);
+    }
 
     // Separators between tabs that aren't active or hovered.
     for (0..n -| 1) |i| {
@@ -844,7 +911,6 @@ fn paint(self: *TabBar, hdc: c.HDC, client: c.RECT) void {
     };
 
     // The new tab and shell buttons, after the tabs, centered on them.
-    const button_top = l.top + @divTrunc(client.bottom - l.top - self.scale(tab_button_height), 2);
     for ([_]struct { Hit, c.RECT }{ .{ .new_tab, l.new_tab }, .{ .shell_menu, l.shell_menu } }) |b| {
         const rect: c.RECT = .{ .left = b[1].left, .top = button_top, .right = b[1].right, .bottom = button_top + self.scale(tab_button_height) };
         if (Hit.eql(self.hover, b[0])) fillRounded(hdc, rect, self.scale(4), .all, col.caption_hover);
@@ -1106,6 +1172,30 @@ fn drawPlus(self: *const TabBar, hdc: c.HDC, rect: c.RECT, color: Rgb) void {
     _ = c.LineTo(hdc, cx + size + 1, cy);
     _ = c.MoveToEx(hdc, cx, cy - size, null);
     _ = c.LineTo(hdc, cx, cy + size + 1);
+}
+
+/// Fallback shield outline for the administrator badge when no system icon
+/// font is installed.
+fn drawShield(self: *const TabBar, hdc: c.HDC, rect: c.RECT, color: Rgb) void {
+    const w = self.scale(5);
+    const h = self.scale(6);
+    const cx = @divTrunc(rect.left + rect.right, 2);
+    const cy = @divTrunc(rect.top + rect.bottom, 2);
+    const pen = c.CreatePen(c.PS_SOLID, @max(1, self.scale(1)), colorref(color));
+    defer _ = c.DeleteObject(pen);
+    const old_pen = c.SelectObject(hdc, pen);
+    defer _ = c.SelectObject(hdc, old_pen);
+    const old_brush = c.SelectObject(hdc, c.GetStockObject(c.NULL_BRUSH));
+    defer _ = c.SelectObject(hdc, old_brush);
+    const pts = [_]c.POINT{
+        .{ .x = cx, .y = cy - h },
+        .{ .x = cx + w, .y = cy - h + self.scale(2) },
+        .{ .x = cx + w, .y = cy + self.scale(1) },
+        .{ .x = cx, .y = cy + h },
+        .{ .x = cx - w, .y = cy + self.scale(1) },
+        .{ .x = cx - w, .y = cy - h + self.scale(2) },
+    };
+    _ = c.Polygon(hdc, &pts, pts.len);
 }
 
 //----------------------------------------------------------------------------
@@ -1437,6 +1527,14 @@ pub fn wndProc(
                 return 0;
             }
             switch (hit) {
+                .admin_badge => {
+                    if (self.layout().admin_badge) |badge| {
+                        var pt: c.POINT = .{ .x = badge.left, .y = badge.bottom };
+                        _ = c.ClientToScreen(hwnd, &pt);
+                        self.setHover(null);
+                        self.window.showSystemMenu(pt);
+                    }
+                },
                 .tab => |i| {
                     self.window.selectTab(i);
                     self.drag_tab = self.window.tabs.items[i];
@@ -1498,7 +1596,7 @@ pub fn wndProc(
             const hit = self.hitTest(util.loword(lparam), util.hiword(lparam)) orelse return 0;
             switch (hit) {
                 .tab, .close => |i| self.window.closeTabAt(i),
-                .new_tab, .shell_menu, .minimize, .maximize, .close_window => {},
+                .admin_badge, .new_tab, .shell_menu, .minimize, .maximize, .close_window => {},
             }
             return 0;
         },

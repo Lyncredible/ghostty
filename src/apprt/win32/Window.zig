@@ -24,6 +24,7 @@ const Dialog = @import("Dialog.zig");
 const shells = @import("shells.zig");
 const SaveState = @import("SaveState.zig");
 const SplitDrag = @import("SplitDrag.zig");
+const elevation = @import("elevation.zig");
 
 const log = std.log.scoped(.win32);
 
@@ -1529,8 +1530,10 @@ fn updateWindowTitle(self: *Window) void {
     else
         null;
 
-    const display_title = std.fmt.allocPrint(alloc, "{s}{s}{s}{s}{s}", .{
+    const admin = elevation.titlePrefix(title, elevation.isElevated());
+    const display_title = std.fmt.allocPrint(alloc, "{s}{s}{s}{s}{s}{s}", .{
         if (pending) "🔔 " else "",
+        admin,
         title,
         if (subtitle != null) " — " else "",
         subtitle orelse "",
@@ -1822,15 +1825,22 @@ fn updateTheme(self: *Window) void {
     // With the ghostty theme, the title bar takes the terminal's colors
     // (or the configured title bar colors), like GTK. Caption colors need
     // Windows 11. DWMWA_COLOR_DEFAULT restores the system's colors.
+    const DWMWA_BORDER_COLOR = 34;
     const DWMWA_CAPTION_COLOR = 35;
     const DWMWA_TEXT_COLOR = 36;
     const DWMWA_COLOR_DEFAULT: c.COLORREF = 0xFFFFFFFF;
-    // High contrast themes color title bars themselves.
-    const ghostty = theme == .ghostty and !util.highContrast();
+    // High contrast themes color title bars and borders themselves.
+    const high_contrast = util.highContrast();
+    const ghostty = theme == .ghostty and !high_contrast;
     const background = config.@"window-titlebar-background" orelse config.background;
     const foreground = config.@"window-titlebar-foreground" orelse config.foreground;
     const caption: c.COLORREF = if (ghostty) util.rgb(background.r, background.g, background.b) else DWMWA_COLOR_DEFAULT;
     const text: c.COLORREF = if (ghostty) util.rgb(foreground.r, foreground.g, foreground.b) else DWMWA_COLOR_DEFAULT;
+    const border: c.COLORREF = if (elevation.isElevated() and !high_contrast) blk: {
+        const accent = elevation.accentColor(dark);
+        break :blk util.rgb(accent.r, accent.g, accent.b);
+    } else DWMWA_COLOR_DEFAULT;
+    _ = c.DwmSetWindowAttribute(self.hwnd, DWMWA_BORDER_COLOR, &border, @sizeOf(c.COLORREF));
     _ = c.DwmSetWindowAttribute(self.hwnd, DWMWA_CAPTION_COLOR, &caption, @sizeOf(c.COLORREF));
     _ = c.DwmSetWindowAttribute(self.hwnd, DWMWA_TEXT_COLOR, &text, @sizeOf(c.COLORREF));
 }
@@ -2451,6 +2461,9 @@ pub fn wndProc(
     if (msg == self.app.taskbar_button_created) {
         log.debug("taskbar button created", .{});
         self.taskbar_ready = true;
+        if (!self.quick and elevation.isElevated()) {
+            self.app.taskbar.setElevatedOverlay(self.hwnd);
+        }
         self.updateTaskbarProgress();
         return 0;
     }
