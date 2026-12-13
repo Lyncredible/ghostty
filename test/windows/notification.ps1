@@ -127,9 +127,12 @@ try {
     Write-Host 'The first notification showed.'
 
     # Ghostty's message window, which owns the icon (ID 1), is titled
-    # with its class.
-    $messages = $W::FindWindowW('GhosttyMessage', $class)
-    if ($messages -eq [IntPtr]::Zero) { Fail "no message window titled $class" }
+    # with its class, plus "-elevated" when elevated (as on CI runners).
+    $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+    $messageTitle = if ($elevated) { "$class-elevated" } else { $class }
+    $messages = $W::FindWindowW('GhosttyMessage', $messageTitle)
+    if ($messages -eq [IntPtr]::Zero) { Fail "no message window titled $messageTitle" }
     $data = New-Object GhosttyNotification.Win32+NOTIFYICONDATAW
     $data.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($data)
     $data.hWnd = $messages
