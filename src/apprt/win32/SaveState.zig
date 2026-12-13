@@ -12,6 +12,7 @@ const Allocator = std.mem.Allocator;
 const global = @import("../../global.zig");
 
 const configpkg = @import("../../config.zig");
+const elevation = @import("elevation.zig");
 const util = @import("util.zig");
 const c = util.c;
 const App = @import("App.zig");
@@ -289,10 +290,13 @@ test withinLimits {
 /// The state file. Each custom class has its own, like its own instance.
 fn path(alloc: Allocator, class: ?[]const u8) ?[]const u8 {
     const local = global.environ().getAlloc(alloc, "LOCALAPPDATA") catch return null;
+    // An elevated instance has its own windows (see elevation.zig), so
+    // each restores only its own shells, with its own rights.
+    const suffix = if (elevation.isElevated()) elevation.elevated_suffix else "";
     const name = if (class) |v|
-        std.fmt.allocPrint(alloc, "window-state-{s}.json", .{v}) catch return null
+        std.fmt.allocPrint(alloc, "window-state-{s}{s}.json", .{ v, suffix }) catch return null
     else
-        "window-state.json";
+        std.fmt.allocPrint(alloc, "window-state{s}.json", .{suffix}) catch return null;
     // The class becomes part of a file name.
     if (std.mem.indexOfAny(u8, name, "\\/:*?\"<>|") != null) return null;
     return std.fs.path.join(alloc, &.{ local, "ghostty", name }) catch null;

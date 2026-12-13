@@ -7,6 +7,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const apprt = @import("../../apprt.zig");
 
+const elevation = @import("elevation.zig");
 const util = @import("util.zig");
 const c = util.c;
 
@@ -160,9 +161,12 @@ test "decode: requests from another process" {
     }
 }
 
-/// The window title of an instance's message window.
+/// The window title of an instance's message window: its class, marked
+/// for an elevated instance (see `elevation.instanceClass`).
 pub fn windowTitle(buf: []u16, class: []const u8) ?[:0]const u16 {
-    return util.utf16Exact(buf, class) catch null;
+    var class_buf: [256]u8 = undefined;
+    const instance = elevation.instanceClass(&class_buf, class, elevation.isElevated());
+    return util.utf16Exact(buf, instance) catch null;
 }
 
 /// Send a request to a running instance. Returns false if there's no
@@ -178,7 +182,8 @@ pub fn send(
         // Any instance.
         .detect => null,
     };
-    const hwnd = c.FindWindowW(message_class, title) orelse {
+    const found = if (title) |t| c.FindWindowW(message_class, t) else findSameElevation();
+    const hwnd = found orelse {
         std.debug.print("No running Ghostty instance was found.\n", .{});
         return error.IPCFailed;
     };
@@ -203,6 +208,22 @@ pub fn send(
     return true;
 }
 
+/// Any instance that runs elevated if we do and unelevated if we don't,
+/// as its message window's title says: one we can message (Windows keeps
+/// unelevated processes from messaging elevated ones) and that runs what
+/// we ask with our rights.
+fn findSameElevation() c.HWND {
+    const elevated = elevation.isElevated();
+    var after: c.HWND = null;
+    while (c.FindWindowExW(null, after, message_class, null)) |hwnd| : (after = hwnd) {
+        var buf: [256]u16 = undefined;
+        const len: usize = @intCast(@max(0, c.GetWindowTextW(hwnd, &buf, buf.len)));
+        const suffix = std.unicode.utf8ToUtf16LeStringLiteral(elevation.elevated_suffix);
+        if (std.mem.endsWith(u16, buf[0..len], suffix) == elevated) return hwnd;
+    }
+    return null;
+}
+
 /// The class of our message window. This must match App.zig.
 pub const message_class = std.unicode.utf8ToUtf16LeStringLiteral("GhosttyMessage");
 
@@ -222,10 +243,12 @@ pub const Claim = union(enum) {
 /// the session's namespace. Unlike looking for the message window, this
 /// also detects an instance that is still starting.
 pub fn claim(class: []const u8) Claim {
+    var class_buf: [256]u8 = undefined;
+    const instance = elevation.instanceClass(&class_buf, class, elevation.isElevated());
     const prefix = "Local\\ghostty-instance-";
     var buf: [prefix.len + 256 + 1]u16 = undefined;
     const n = std.unicode.utf8ToUtf16Le(&buf, prefix) catch unreachable;
-    const len = n + (util.utf16Exact(buf[n..], class) catch return .failed).len;
+    const len = n + (util.utf16Exact(buf[n..], instance) catch return .failed).len;
     // Backslashes are reserved in object names, except for the namespace.
     for (buf[n..len]) |*ch| {
         if (ch.* == '\\') ch.* = '_';

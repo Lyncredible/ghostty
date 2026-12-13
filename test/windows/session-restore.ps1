@@ -55,7 +55,10 @@ public static void Key(System.IntPtr h, int vk, int scan) {
 $W = [GhosttySession.Win32]
 
 $class = "com.example.ghostty-session-test-$PID"
-$state = Join-Path $env:LOCALAPPDATA "ghostty\window-state-$class.json"
+# An elevated Ghostty (as on CI runners) has its own state file.
+$elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+$state = Join-Path $env:LOCALAPPDATA "ghostty\window-state-$class$(if ($elevated) { '-elevated' }).json"
 $log = Join-Path ([IO.Path]::GetTempPath()) "ghostty-session-$PID.log"
 $arguments = @('--command=cmd.exe', "--class=$class", '--window-save-state=always',
     '--confirm-close-surface=false', '--quit-after-last-window-closed=true',
