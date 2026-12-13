@@ -62,6 +62,7 @@ Copy-Item (Join-Path $prefix "bin\ghostty.com") (Join-Path $package "bin")
 Copy-Item (Join-Path $prefix "bin\ghostty.com") (Join-Path $package "bin\ghostty-cli.exe")
 Copy-Item -Recurse (Join-Path $prefix "share") $package
 Copy-Item (Join-Path $PSScriptRoot "install.ps1") $package
+Copy-Item (Join-Path $PSScriptRoot "default-terminal.ps1") $package
 
 if ($BundleConpty) {
     $arch = switch ($Target.Split('-')[0]) {
@@ -80,7 +81,7 @@ It isn't supported by the Ghostty project.
 Run bin\ghostty.exe from this folder, or install it for the current user
 (Start menu shortcut, and uninstall from Settings > Apps):
 
-    powershell -ExecutionPolicy Bypass -File install.ps1 [-AddToPath] [-ExplorerMenu]
+    powershell -ExecutionPolicy Bypass -File install.ps1 [-AddToPath] [-ExplorerMenu] [-DefaultTerminal]
 
 From a shell, "ghostty" runs bin\ghostty.com, which waits for CLI actions
 such as "ghostty +list-themes" and opens a window otherwise.

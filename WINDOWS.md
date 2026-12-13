@@ -2042,11 +2042,11 @@ Notes:
             read back. The test fails if the announcement has it; CI run
             41421935996 got just "uia-9064  D:\a\ghostty\ghostty>".
       - [ ] Hearing it in Narrator (a person, with audio).
-- [ ] Be a "default terminal application" (Windows 11, Settings > For
-      developers > Terminal), so console programs started from Explorer,
-      Run or a shortcut open in Ghostty instead of a console window, as
-      Windows Terminal does. Works in CI with the MSIX installed and the
-      delegation set; what's left is whether Settings lists us (a person):
+- [x] Be a "default terminal application" (Windows 11, Settings > System
+      > Advanced > Terminal, formerly For developers), so console programs
+      started from Explorer, Run or a shortcut open in Ghostty instead of
+      a console window, as Windows Terminal does. Works in CI with the
+      MSIX installed and the delegation set, and Settings lists it:
   - Windows' console host calls a COM server registered by the terminal's
     package (`com.microsoft.windows.terminal.host` app extension) through
     `ITerminalHandoff3::EstablishPtyHandoff` (microsoft/terminal,
@@ -2142,10 +2142,28 @@ Notes:
       rights we need, which fixed it locally.
     - Third run (43be924f4) passes: cmd started in a new console showed
       its output in the packaged Ghostty that COM started.
-  - [ ] Manual check (a person, on Windows 11 with the MSIX installed):
-        Ghostty is listed in Settings > For developers > Terminal, and
-        choosing it makes cmd started from the Run box open in Ghostty.
-        Settings' list isn't something a test here can read reliably.
+  - [x] Settings lists Ghostty (2026-12-12). Settings pairs each
+        `terminal.host` extension with a `console.host` one from the same
+        package (microsoft/terminal, `src/propslib/DelegationConfig.cpp`),
+        so the package needs both, as the MSIX has.
+        `test/windows/terminal-settings.ps1` reads the two catalogs and
+        pairs them the same way (CI, after the MSIX install). Checked on
+        Windows 11 26H2 (build 26300) with UI Automation: Settings' Terminal
+        list read "Let Windows decide", "Windows Console Host", "Windows
+        Terminal", "Ghostty (unofficial Windows build)". Settings keeps its
+        list while it runs: it showed only after Settings restarted.
+  - [x] Without the MSIX (a zip install or a build in zig-out):
+        `dist/windows/default-terminal.ps1` registers a package with an
+        external location around the folder, with the MSIX's class and
+        extensions, so Settings lists that folder's Ghostty and COM starts
+        its `bin\ghostty.exe`. The files aren't copied or signed, so it
+        needs Developer Mode (an unsigned loose package also can't use the
+        MSIX's unsigned publisher OID). `install.ps1 -DefaultTerminal`
+        runs it for the installed copy, and `-Uninstall` removes it if it's
+        that copy's. It refuses while the MSIX is installed (both would
+        serve the same class). Checked with zig-out: Settings listed it,
+        and with the delegation set as choosing it does, `cmd` started in a
+        new console opened in `zig-out\bin\ghostty.exe -Embedding`.
   - [x] The console window's owner: console programs get a hidden
         pseudoconsole window from `GetConsoleWindow` (some use it to own
         dialogs, or to find "their" window), which is now owned by the

@@ -5,7 +5,7 @@
 #
 # Usage, from the extracted zip:
 #
-#     powershell -ExecutionPolicy Bypass -File install.ps1 [-AddToPath] [-ExplorerMenu]
+#     powershell -ExecutionPolicy Bypass -File install.ps1 [-AddToPath] [-ExplorerMenu] [-DefaultTerminal]
 #     powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 #
 # Options:
@@ -15,6 +15,10 @@
 #                   any terminal.
 #     -ExplorerMenu Also add "Open in Ghostty (unofficial Windows build)" to the right-click menu of
 #                   folders (and of a folder's background) in Explorer.
+#     -DefaultTerminal
+#                   Also offer it in Settings > System > Advanced > Terminal,
+#                   Windows 11's default terminal application (see
+#                   default-terminal.ps1; needs Developer Mode).
 #     -Uninstall    Remove the installation, shortcut, PATH entry, and the
 #                   Settings > Apps entry.
 #     -Destination  Where to install (default
@@ -23,6 +27,7 @@
 param(
     [switch]$AddToPath,
     [switch]$ExplorerMenu,
+    [switch]$DefaultTerminal,
     [switch]$Uninstall,
     [string]$Destination = (Join-Path $env:LOCALAPPDATA "Programs\ghostty-windows-unofficial")
 )
@@ -63,6 +68,11 @@ if ($Uninstall) {
     if (Test-Path $uninstallKey) { Remove-Item -Recurse -Force $uninstallKey }
     foreach ($key in $explorerKeys) { if (Test-Path $key) { Remove-Item -Recurse -Force $key } }
     Remove-FromPath $bin
+    # The default terminal registration, if it's this installation's.
+    $location = Join-Path $env:LOCALAPPDATA "ghostty-windows-unofficial\default-terminal\location.txt"
+    if ((Test-Path $location) -and (Get-Content $location) -eq (Resolve-Path $Destination -ErrorAction SilentlyContinue).Path) {
+        & (Join-Path $Destination "default-terminal.ps1") -Unregister
+    }
     if (Test-Path $Destination) { Remove-Item -Recurse -Force $Destination }
     Write-Output "Uninstalled $displayName."
     return
@@ -77,7 +87,7 @@ if (-not (Test-Path (Join-Path $source "bin\ghostty.exe"))) {
 # Replace an earlier installation.
 if (Test-Path $Destination) { Remove-Item -Recurse -Force $Destination }
 New-Item -ItemType Directory -Force $Destination | Out-Null
-foreach ($item in "bin", "share", "README.txt", "install.ps1") {
+foreach ($item in "bin", "share", "README.txt", "install.ps1", "default-terminal.ps1") {
     $path = Join-Path $source $item
     if (Test-Path $path) { Copy-Item -Recurse $path $Destination }
 }
@@ -121,6 +131,10 @@ if ($AddToPath) {
     Remove-FromPath $bin
     $path = [Environment]::GetEnvironmentVariable("Path", "User")
     [Environment]::SetEnvironmentVariable("Path", (@($path, $bin) | Where-Object { $_ }) -join ";", "User")
+}
+
+if ($DefaultTerminal) {
+    & (Join-Path $Destination "default-terminal.ps1") -Path $Destination
 }
 
 Write-Output "Installed $displayName to $Destination."
